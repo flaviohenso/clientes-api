@@ -3,6 +3,11 @@ package com.example.clientes.service;
 import com.example.clientes.domain.Cliente;
 import com.example.clientes.dto.ClienteContagemResponse;
 import com.example.clientes.dto.ClienteEmailExisteResponse;
+import com.example.clientes.dto.ClienteEmailRequest;
+import com.example.clientes.dto.ClienteInativacaoLoteRequest;
+import com.example.clientes.dto.ClienteInativacaoLoteResponse;
+import com.example.clientes.dto.ClienteReativacaoLoteRequest;
+import com.example.clientes.dto.ClienteReativacaoLoteResponse;
 import com.example.clientes.dto.ClienteRequest;
 import com.example.clientes.dto.ClienteResponse;
 import com.example.clientes.exception.ClienteNaoEncontradoException;
@@ -12,6 +17,14 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 @Service
 @Transactional(readOnly = true)
@@ -89,9 +102,35 @@ public class ClienteService {
         return ClienteResponse.from(cliente);
     }
 
+    /**
+     * Atualiza exclusivamente o e-mail de um cliente existente (ativo ou inativo),
+     * validando duplicidade de forma case-insensitive apenas quando houver alteração.
+     */
+    @Transactional
+    public ClienteResponse atualizarEmail(Long id, ClienteEmailRequest request) {
+        Cliente cliente = obter(id);
+        String emailNormalizado = request.email().trim();
+        if (!cliente.getEmail().equalsIgnoreCase(emailNormalizado)
+                && repository.existsByEmailIgnoreCase(emailNormalizado)) {
+            throw new EmailJaCadastradoException(emailNormalizado);
+        }
+        cliente.atualizarEmail(emailNormalizado);
+        return ClienteResponse.from(cliente);
+    }
+
     @Transactional
     public void inativar(Long id) {
         obter(id).inativar();
+    }
+
+    /**
+     * Inativa atomicamente e de forma idempotente os clientes cujos IDs foram informados,
+     * desduplicando a lista preservando a ordem da primeira ocorrência.
+     */
+    @Transactional
+    public ClienteInativacaoLoteResponse inativarEmLote(ClienteInativacaoLoteRequest request) {
+        List<Long> idsUnicos = aplicarAcaoEmLote(request.ids(), Cliente::inativar);
+        return new ClienteInativacaoLoteResponse(idsUnicos.size(), idsUnicos);
     }
 
     @Transactional
@@ -99,6 +138,34 @@ public class ClienteService {
         Cliente cliente = obter(id);
         cliente.reativar();
         return ClienteResponse.from(cliente);
+    }
+
+    /**
+     * Reativa atomicamente e de forma idempotente os clientes cujos IDs foram informados,
+     * desduplicando a lista preservando a ordem da primeira ocorrência.
+     */
+    @Transactional
+    public ClienteReativacaoLoteResponse reativarEmLote(ClienteReativacaoLoteRequest request) {
+        List<Long> idsUnicos = aplicarAcaoEmLote(request.ids(), Cliente::reativar);
+        return new ClienteReativacaoLoteResponse(idsUnicos.size(), idsUnicos);
+    }
+
+    private List<Long> aplicarAcaoEmLote(List<Long> ids, Consumer<Cliente> acao) {
+        List<Long> idsUnicos = Collections.unmodifiableList(new ArrayList<>(new LinkedHashSet<>(ids)));
+
+        List<Cliente> clientes = repository.findAllById(idsUnicos);
+        Set<Long> idsEncontrados = clientes.stream()
+                .map(Cliente::getId)
+                .collect(Collectors.toSet());
+
+        for (Long id : idsUnicos) {
+            if (!idsEncontrados.contains(id)) {
+                throw new ClienteNaoEncontradoException(id);
+            }
+        }
+
+        clientes.forEach(acao);
+        return idsUnicos;
     }
 
     private Cliente obter(Long id) {
