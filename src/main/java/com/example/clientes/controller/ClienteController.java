@@ -5,6 +5,8 @@ import com.example.clientes.dto.ClienteEmailExisteResponse;
 import com.example.clientes.dto.ClienteEmailRequest;
 import com.example.clientes.dto.ClienteInativacaoLoteRequest;
 import com.example.clientes.dto.ClienteInativacaoLoteResponse;
+import com.example.clientes.dto.ClienteReativacaoLoteRequest;
+import com.example.clientes.dto.ClienteReativacaoLoteResponse;
 import com.example.clientes.dto.ClienteRequest;
 import com.example.clientes.dto.ClienteResponse;
 import com.example.clientes.service.ClienteService;
@@ -83,6 +85,15 @@ public class ClienteController {
     @PatchMapping("/inativar-lote")
     public ClienteInativacaoLoteResponse inativarEmLote(@Valid @RequestBody ClienteInativacaoLoteRequest request) {
         return service.inativarEmLote(request);
+    }
+
+    /**
+     * Reativa atomicamente e de forma idempotente um lote de 1 a 100 clientes pelos seus IDs.
+     */
+    @PatchMapping("/reativar-lote")
+    public ResponseEntity<ClienteReativacaoLoteResponse> reativarEmLote(
+            @Valid @RequestBody ClienteReativacaoLoteRequest request) {
+        return ResponseEntity.ok(service.reativarEmLote(request));
     }
 
     /**
