@@ -5,6 +5,7 @@ import com.example.clientes.dto.ClienteEmailExisteResponse;
 import com.example.clientes.dto.ClienteEmailRequest;
 import com.example.clientes.dto.ClienteInativacaoLoteRequest;
 import com.example.clientes.dto.ClienteInativacaoLoteResponse;
+import com.example.clientes.dto.ClienteNomeRequest;
 import com.example.clientes.dto.ClienteRequest;
 import com.example.clientes.dto.ClienteResponse;
 import com.example.clientes.service.ClienteService;
@@ -91,6 +92,15 @@ public class ClienteController {
     @PatchMapping("/{id}/email")
     public ClienteResponse atualizarEmail(@PathVariable Long id, @Valid @RequestBody ClienteEmailRequest request) {
         return service.atualizarEmail(id, request);
+    }
+
+    /**
+     * Atualiza parcialmente apenas o nome de um cliente existente (ativo ou inativo).
+     */
+    @PatchMapping("/{id}/nome")
+    public ResponseEntity<ClienteResponse> atualizarNome(@PathVariable Long id,
+                                                         @Valid @RequestBody ClienteNomeRequest request) {
+        return ResponseEntity.ok(service.atualizarNome(id, request));
     }
 
     @PatchMapping("/{id}/reativar")
