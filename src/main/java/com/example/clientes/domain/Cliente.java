@@ -43,6 +43,14 @@ public class Cliente {
     }
 
     /**
+     * Atualiza exclusivamente o nome do cliente, preservando e-mail, status e data de criação,
+     * inclusive quando o cliente está inativo.
+     */
+    public void atualizarNome(String nome) {
+        this.nome = nome;
+    }
+
+    /**
      * Atualiza exclusivamente o e-mail do cliente, preservando nome, status e data de criação,
      * inclusive quando o cliente está inativo.
      */

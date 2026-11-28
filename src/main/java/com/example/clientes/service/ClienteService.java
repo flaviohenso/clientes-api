@@ -6,6 +6,7 @@ import com.example.clientes.dto.ClienteEmailExisteResponse;
 import com.example.clientes.dto.ClienteEmailRequest;
 import com.example.clientes.dto.ClienteInativacaoLoteRequest;
 import com.example.clientes.dto.ClienteInativacaoLoteResponse;
+import com.example.clientes.dto.ClienteNomeRequest;
 import com.example.clientes.dto.ClienteRequest;
 import com.example.clientes.dto.ClienteResponse;
 import com.example.clientes.exception.ClienteNaoEncontradoException;
@@ -109,6 +110,18 @@ public class ClienteService {
             throw new EmailJaCadastradoException(emailNormalizado);
         }
         cliente.atualizarEmail(emailNormalizado);
+        return ClienteResponse.from(cliente);
+    }
+
+    /**
+     * Atualiza exclusivamente o nome de um cliente existente (ativo ou inativo),
+     * removendo espaços nas extremidades de forma idempotente e sem checagem de unicidade.
+     */
+    @Transactional
+    public ClienteResponse atualizarNome(Long id, ClienteNomeRequest request) {
+        Cliente cliente = obter(id);
+        String nomeNormalizado = request.nome().strip();
+        cliente.atualizarNome(nomeNormalizado);
         return ClienteResponse.from(cliente);
     }
 
