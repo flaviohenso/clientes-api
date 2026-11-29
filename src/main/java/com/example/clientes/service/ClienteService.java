@@ -8,6 +8,7 @@ import com.example.clientes.dto.ClienteInativacaoLoteRequest;
 import com.example.clientes.dto.ClienteInativacaoLoteResponse;
 import com.example.clientes.dto.ClienteRequest;
 import com.example.clientes.dto.ClienteResponse;
+import com.example.clientes.dto.ClienteResumoResponse;
 import com.example.clientes.exception.ClienteNaoEncontradoException;
 import com.example.clientes.exception.EmailJaCadastradoException;
 import com.example.clientes.repository.ClienteRepository;
@@ -71,6 +72,21 @@ public class ClienteService {
     public ClienteEmailExisteResponse emailExiste(String email) {
         String emailNormalizado = email == null ? null : email.trim();
         return new ClienteEmailExisteResponse(repository.existsByEmailIgnoreCase(emailNormalizado));
+    }
+
+    public ClienteResponse buscarPorEmail(String email) {
+        String emailNormalizado = email == null ? "" : email.trim();
+        Cliente cliente = repository.findByEmailIgnoreCase(emailNormalizado)
+                .orElseThrow(ClienteNaoEncontradoException::paraEmailInformado);
+        return ClienteResponse.from(cliente);
+    }
+
+    public ClienteResumoResponse obterResumo() {
+        ClienteResumoResponse resumo = repository.obterResumo();
+        if (resumo == null) {
+            return new ClienteResumoResponse(0L, 0L, 0L);
+        }
+        return resumo;
     }
 
     public ClienteResponse buscar(Long id) {
