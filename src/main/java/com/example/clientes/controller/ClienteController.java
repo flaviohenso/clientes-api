@@ -7,10 +7,15 @@ import com.example.clientes.dto.ClienteInativacaoLoteRequest;
 import com.example.clientes.dto.ClienteInativacaoLoteResponse;
 import com.example.clientes.dto.ClienteRequest;
 import com.example.clientes.dto.ClienteResponse;
+import com.example.clientes.dto.ClienteResumoResponse;
 import com.example.clientes.service.ClienteService;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Valid;
+import jakarta.validation.Validator;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
@@ -29,6 +34,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.net.URI;
+import java.util.Set;
 
 @Validated
 @RestController
@@ -36,9 +42,11 @@ import java.net.URI;
 public class ClienteController {
 
     private final ClienteService service;
+    private final Validator validator;
 
-    public ClienteController(ClienteService service) {
+    public ClienteController(ClienteService service, Validator validator) {
         this.service = service;
+        this.validator = validator;
     }
 
     @GetMapping
@@ -58,6 +66,23 @@ public class ClienteController {
     public ClienteEmailExisteResponse emailExiste(
             @RequestParam @NotBlank(message = "O e-mail não pode ser vazio ou em branco") String email) {
         return service.emailExiste(email);
+    }
+
+    @GetMapping("/por-email")
+    public ClienteResponse buscarPorEmail(
+            @RequestParam("email") @NotBlank(message = "O e-mail não pode ser vazio ou em branco") String email) {
+        String emailNormalizado = email.trim();
+        Set<ConstraintViolation<EmailQueryValidado>> violacoes =
+                validator.validate(new EmailQueryValidado(emailNormalizado));
+        if (!violacoes.isEmpty()) {
+            throw new ConstraintViolationException(violacoes);
+        }
+        return service.buscarPorEmail(emailNormalizado);
+    }
+
+    @GetMapping("/resumo")
+    public ClienteResumoResponse obterResumo() {
+        return service.obterResumo();
     }
 
     @GetMapping("/{id}")
@@ -102,5 +127,13 @@ public class ClienteController {
     public ResponseEntity<Void> inativar(@PathVariable Long id) {
         service.inativar(id);
         return ResponseEntity.noContent().build();
+    }
+
+    private record EmailQueryValidado(
+            @NotBlank(message = "O e-mail não pode ser vazio ou em branco")
+            @Email(message = "Formato de e-mail inválido")
+            @Size(max = 160, message = "O e-mail deve ter no máximo 160 caracteres")
+            String email
+    ) {
     }
 }
