@@ -1,6 +1,7 @@
 package com.example.clientes.repository;
 
 import com.example.clientes.domain.Cliente;
+import com.example.clientes.dto.ClienteResumoResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -8,6 +9,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -194,5 +197,63 @@ class ClienteRepositoryTest {
     void deveRetornarFalseEmExistsByEmailIgnoreCaseParaEmailInexistente() {
         assertThat(repository.existsByEmailIgnoreCase("naoexiste@exemplo.com")).isFalse();
         assertThat(repository.existsByEmailIgnoreCase("cliente@exemplo.co")).isFalse();
+    }
+
+    @Test
+    @DisplayName("Deve encontrar cliente ativo ou inativo em findByEmailIgnoreCase unitário ignorando caixa (CLI-32 AC-1, AC-2)")
+    void deveEncontrarClienteAtivoOuInativoPorEmailIgnoreCaseSemPaginacao() {
+        Cliente inativo = new Cliente("Cliente Inativo", "inativo@empresa.com");
+        inativo.inativar();
+        repository.save(inativo);
+
+        Optional<Cliente> ativoEncontrado = repository.findByEmailIgnoreCase("CLIENTE@EXEMPLO.COM");
+        Optional<Cliente> inativoEncontrado = repository.findByEmailIgnoreCase("INATIVO@EMPRESA.COM");
+        Optional<Cliente> naoEncontrado = repository.findByEmailIgnoreCase("naoexiste@empresa.com");
+
+        assertThat(ativoEncontrado).isPresent();
+        assertThat(ativoEncontrado.get().getEmail()).isEqualTo("cliente@exemplo.com");
+        assertThat(ativoEncontrado.get().isAtivo()).isTrue();
+
+        assertThat(inativoEncontrado).isPresent();
+        assertThat(inativoEncontrado.get().getEmail()).isEqualTo("inativo@empresa.com");
+        assertThat(inativoEncontrado.get().isAtivo()).isFalse();
+
+        assertThat(naoEncontrado).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Deve retornar resumo consolidado em único round-trip com total, ativos e inativos (CLI-32 AC-6)")
+    void deveRetornarResumoConsolidadoComClientesAtivosEInativos() {
+        repository.deleteAll();
+        repository.save(new Cliente("Ativo 1", "ativo1@empresa.com"));
+        repository.save(new Cliente("Ativo 2", "ativo2@empresa.com"));
+        repository.save(new Cliente("Ativo 3", "ativo3@empresa.com"));
+
+        Cliente inativo1 = new Cliente("Inativo 1", "inativo1@empresa.com");
+        inativo1.inativar();
+        repository.save(inativo1);
+
+        Cliente inativo2 = new Cliente("Inativo 2", "inativo2@empresa.com");
+        inativo2.inativar();
+        repository.save(inativo2);
+
+        ClienteResumoResponse resumo = repository.obterResumo();
+
+        assertThat(resumo.total()).isEqualTo(5L);
+        assertThat(resumo.ativos()).isEqualTo(3L);
+        assertThat(resumo.inativos()).isEqualTo(2L);
+        assertThat(resumo.total()).isEqualTo(resumo.ativos() + resumo.inativos());
+    }
+
+    @Test
+    @DisplayName("Deve retornar resumo zerado quando não houver clientes cadastrados (CLI-32 AC-7)")
+    void deveRetornarResumoZeradoQuandoBaseEstiverVazia() {
+        repository.deleteAll();
+
+        ClienteResumoResponse resumo = repository.obterResumo();
+
+        assertThat(resumo.total()).isZero();
+        assertThat(resumo.ativos()).isZero();
+        assertThat(resumo.inativos()).isZero();
     }
 }
