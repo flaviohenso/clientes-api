@@ -7,10 +7,16 @@ import com.example.clientes.dto.ClienteInativacaoLoteRequest;
 import com.example.clientes.dto.ClienteInativacaoLoteResponse;
 import com.example.clientes.dto.ClienteRequest;
 import com.example.clientes.dto.ClienteResponse;
+import com.example.clientes.dto.ClienteStatusRequest;
 import com.example.clientes.service.ClienteService;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Valid;
+import jakarta.validation.Validation;
+import jakarta.validation.Validator;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
@@ -29,6 +35,8 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.net.URI;
+import java.util.Locale;
+import java.util.Set;
 
 @Validated
 @RestController
@@ -36,9 +44,16 @@ import java.net.URI;
 public class ClienteController {
 
     private final ClienteService service;
+    private final Validator validator;
 
     public ClienteController(ClienteService service) {
+        this(service, Validation.buildDefaultValidatorFactory().getValidator());
+    }
+
+    @Autowired
+    public ClienteController(ClienteService service, Validator validator) {
         this.service = service;
+        this.validator = validator;
     }
 
     @GetMapping
@@ -52,6 +67,23 @@ public class ClienteController {
     @GetMapping("/contagem")
     public ClienteContagemResponse contar(@RequestParam(required = false) Boolean ativo) {
         return service.contar(ativo);
+    }
+
+    @GetMapping("/por-dominio")
+    public Page<ClienteResponse> listarPorDominio(
+            @RequestParam String dominio,
+            @RequestParam(required = false) Boolean ativo,
+            @PageableDefault(size = 20, sort = "nome") Pageable pageable) {
+        String dominioNormalizado = dominio.trim().toLowerCase(Locale.ROOT);
+        if (dominioNormalizado.startsWith("@")) {
+            dominioNormalizado = dominioNormalizado.substring(1);
+        }
+        Set<ConstraintViolation<DominioQueryValidado>> violacoes =
+                validator.validate(new DominioQueryValidado(dominioNormalizado));
+        if (!violacoes.isEmpty()) {
+            throw new ConstraintViolationException(violacoes);
+        }
+        return service.listarPorDominio(dominioNormalizado, ativo, pageable);
     }
 
     @GetMapping("/email-existe")
@@ -91,6 +123,11 @@ public class ClienteController {
     @PatchMapping("/{id}/email")
     public ClienteResponse atualizarEmail(@PathVariable Long id, @Valid @RequestBody ClienteEmailRequest request) {
         return service.atualizarEmail(id, request);
+    }
+
+    @PatchMapping("/{id}/status")
+    public ClienteResponse alterarStatus(@PathVariable Long id, @Valid @RequestBody ClienteStatusRequest request) {
+        return service.alterarStatus(id, request);
     }
 
     @PatchMapping("/{id}/reativar")
