@@ -122,6 +122,18 @@ class EnderecoRepositoryTest {
         assertThat(enderecoRepository.findFirstByClienteIdOrderByIdDesc(clienteA.getId())).isEmpty();
     }
 
+    @Test
+    @DisplayName("Deve remover endereços em cascata ao excluir cliente fisicamente")
+    void deveRemoverEnderecosEmCascataAoExcluirCliente() {
+        enderecoRepository.save(criarEndereco(clienteA.getId(), "01001000", "SP", true));
+        enderecoRepository.flush();
+
+        clienteRepository.delete(clienteA);
+        clienteRepository.flush();
+
+        assertThat(enderecoRepository.countByClienteId(clienteA.getId())).isZero();
+    }
+
     private Endereco criarEndereco(Long clienteId, String cep, String uf, boolean principal) {
         return new Endereco(
                 clienteId,
