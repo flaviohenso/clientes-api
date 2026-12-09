@@ -3,6 +3,7 @@ package com.example.clientes;
 import com.example.clientes.repository.ClienteRepository;
 import com.example.clientes.repository.EnderecoRepository;
 import com.jayway.jsonpath.JsonPath;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -41,6 +42,12 @@ class EnderecoIntegrationTest {
     @BeforeEach
     void setUp() {
         mvc = MockMvcBuilders.webAppContextSetup(context).build();
+        enderecoRepository.deleteAll();
+        clienteRepository.deleteAll();
+    }
+
+    @AfterEach
+    void tearDown() {
         enderecoRepository.deleteAll();
         clienteRepository.deleteAll();
     }
