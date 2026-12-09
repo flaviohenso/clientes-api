@@ -9,7 +9,7 @@ CREATE TABLE enderecos (
     cidade      VARCHAR(80)  NOT NULL,
     uf          VARCHAR(2)   NOT NULL,
     principal   BOOLEAN      NOT NULL DEFAULT FALSE,
-    CONSTRAINT fk_enderecos_cliente FOREIGN KEY (cliente_id) REFERENCES cliente (id)
+    CONSTRAINT fk_enderecos_cliente FOREIGN KEY (cliente_id) REFERENCES cliente (id) ON DELETE CASCADE
 );
 
 CREATE INDEX idx_enderecos_cliente_id ON enderecos (cliente_id);
