@@ -195,4 +195,17 @@ class ClienteRepositoryTest {
         assertThat(repository.existsByEmailIgnoreCase("naoexiste@exemplo.com")).isFalse();
         assertThat(repository.existsByEmailIgnoreCase("cliente@exemplo.co")).isFalse();
     }
+
+    @Test
+    @DisplayName("Deve buscar cliente com lock pessimista via findByIdForUpdate")
+    void deveBuscarClienteComLockPessimista() {
+        Cliente salvo = repository.findAll().getFirst();
+
+        assertThat(repository.findByIdForUpdate(salvo.getId()))
+                .isPresent()
+                .get()
+                .extracting(Cliente::getEmail)
+                .isEqualTo("cliente@exemplo.com");
+        assertThat(repository.findByIdForUpdate(999999L)).isEmpty();
+    }
 }
