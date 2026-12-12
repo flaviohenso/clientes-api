@@ -2,6 +2,8 @@ package com.example.clientes.controller;
 
 import com.example.clientes.dto.ClienteAnonimizacaoRequest;
 import com.example.clientes.dto.ClienteAnonimizacaoResponse;
+import com.example.clientes.dto.ClienteBuscaLoteRequest;
+import com.example.clientes.dto.ClienteBuscaLoteResponse;
 import com.example.clientes.dto.ClienteContagemResponse;
 import com.example.clientes.dto.ClienteEmailExisteResponse;
 import com.example.clientes.dto.ClienteEmailRequest;
@@ -72,6 +74,14 @@ public class ClienteController {
         ClienteResponse criado = service.criar(request);
         URI location = ServletUriComponentsBuilder.fromCurrentRequest().path("/{id}").build(criado.id());
         return ResponseEntity.created(location).body(criado);
+    }
+
+    /**
+     * Consulta em lote de até 100 clientes por lista de IDs, preservando a ordem da primeira ocorrência.
+     */
+    @PostMapping("/buscar-lote")
+    public ClienteBuscaLoteResponse buscarEmLote(@Valid @RequestBody ClienteBuscaLoteRequest request) {
+        return service.buscarEmLote(request);
     }
 
     @PutMapping("/{id}")

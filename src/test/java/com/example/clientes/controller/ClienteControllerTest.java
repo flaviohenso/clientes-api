@@ -2,6 +2,8 @@ package com.example.clientes.controller;
 
 import com.example.clientes.dto.ClienteAnonimizacaoRequest;
 import com.example.clientes.dto.ClienteAnonimizacaoResponse;
+import com.example.clientes.dto.ClienteBuscaLoteRequest;
+import com.example.clientes.dto.ClienteBuscaLoteResponse;
 import com.example.clientes.dto.ClienteContagemResponse;
 import com.example.clientes.dto.ClienteEmailExisteResponse;
 import com.example.clientes.dto.ClienteEmailRequest;
@@ -25,6 +27,8 @@ import org.springframework.test.web.servlet.ResultActions;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.LongStream;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -32,6 +36,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -631,5 +636,125 @@ class ClienteControllerTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409))
                 .andExpect(jsonPath("$.title").isNotEmpty());
+    }
+
+    private ResultActions executarPostBuscarLote(String payloadJson) throws Exception {
+        return mvc.perform(post("/api/v1/clientes/buscar-lote")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(payloadJson));
+    }
+
+    private void executarPostBuscarLoteEsperando400(String payloadJson) throws Exception {
+        executarPostBuscarLote(payloadJson)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    @DisplayName("Deve consultar lote de clientes com sucesso retornando 200 OK (CLI-36 AC-1)")
+    void buscarEmLoteRetorna200ComEncontradosENaoEncontrados() throws Exception {
+        Instant agora = Instant.parse("2026-01-10T10:00:00Z");
+        ClienteResponse c2 = new ClienteResponse(2L, "Bruno", "bruno@exemplo.com", false, agora);
+        ClienteResponse c1 = new ClienteResponse(1L, "Ana", "ana@exemplo.com", true, agora);
+        ClienteBuscaLoteResponse response = new ClienteBuscaLoteResponse(List.of(c2, c1), List.of(99L), 3, 2);
+        when(service.buscarEmLote(any(ClienteBuscaLoteRequest.class))).thenReturn(response);
+
+        executarPostBuscarLote("{\"ids\":[2, 99, 1, 2]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.encontrados", hasSize(2)))
+                .andExpect(jsonPath("$.encontrados[0].id").value(2))
+                .andExpect(jsonPath("$.encontrados[1].id").value(1))
+                .andExpect(jsonPath("$.naoEncontrados", hasSize(1)))
+                .andExpect(jsonPath("$.naoEncontrados[0]").value(99))
+                .andExpect(jsonPath("$.totalSolicitados").value(3))
+                .andExpect(jsonPath("$.totalEncontrados").value(2));
+
+        verify(service).buscarEmLote(eq(new ClienteBuscaLoteRequest(List.of(2L, 99L, 1L, 2L), null)));
+    }
+
+    @Test
+    @DisplayName("Deve repassar apenasAtivos=true ao service e retornar 200 OK (CLI-36 AC-2)")
+    void buscarEmLoteComApenasAtivosTrueRetorna200() throws Exception {
+        Instant agora = Instant.parse("2026-01-10T10:00:00Z");
+        ClienteResponse c1 = new ClienteResponse(1L, "Ana", "ana@exemplo.com", true, agora);
+        ClienteBuscaLoteResponse response = new ClienteBuscaLoteResponse(List.of(c1), List.of(2L), 2, 1);
+        when(service.buscarEmLote(any(ClienteBuscaLoteRequest.class))).thenReturn(response);
+
+        executarPostBuscarLote("{\"ids\":[1, 2], \"apenasAtivos\": true}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.encontrados", hasSize(1)))
+                .andExpect(jsonPath("$.encontrados[0].id").value(1))
+                .andExpect(jsonPath("$.naoEncontrados[0]").value(2))
+                .andExpect(jsonPath("$.totalSolicitados").value(2))
+                .andExpect(jsonPath("$.totalEncontrados").value(1));
+
+        verify(service).buscarEmLote(eq(new ClienteBuscaLoteRequest(List.of(1L, 2L), true)));
+    }
+
+    @Test
+    @DisplayName("Deve aceitar exatamente 100 IDs válidos retornando 200 OK (CLI-36 AC-7)")
+    void buscarEmLoteComExatamente100IdsRetorna200() throws Exception {
+        List<Long> ids = LongStream.rangeClosed(1, 100).boxed().toList();
+        String idsJson = ids.stream().map(String::valueOf).collect(Collectors.joining(","));
+        ClienteBuscaLoteResponse response = new ClienteBuscaLoteResponse(List.of(), ids, 100, 0);
+        when(service.buscarEmLote(any(ClienteBuscaLoteRequest.class))).thenReturn(response);
+
+        executarPostBuscarLote("{\"ids\":[%s]}".formatted(idsJson))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalSolicitados").value(100))
+                .andExpect(jsonPath("$.totalEncontrados").value(0));
+
+        verify(service).buscarEmLote(eq(new ClienteBuscaLoteRequest(ids, null)));
+    }
+
+    @Test
+    @DisplayName("Deve retornar 400 ProblemDetail quando ids estiver ausente (CLI-36 AC-4)")
+    void buscarEmLoteSemCampoIdsRetorna400() throws Exception {
+        executarPostBuscarLoteEsperando400("{}");
+    }
+
+    @Test
+    @DisplayName("Deve retornar 400 ProblemDetail quando ids for nulo (CLI-36 AC-4)")
+    void buscarEmLoteComIdsNuloRetorna400() throws Exception {
+        executarPostBuscarLoteEsperando400("{\"ids\":null}");
+    }
+
+    @Test
+    @DisplayName("Deve retornar 400 ProblemDetail quando ids for vazio (CLI-36 AC-4)")
+    void buscarEmLoteComIdsVazioRetorna400() throws Exception {
+        executarPostBuscarLoteEsperando400("{\"ids\":[]}");
+    }
+
+    @Test
+    @DisplayName("Deve retornar 400 ProblemDetail quando ids tiver 101 elementos distintos (CLI-36 AC-5)")
+    void buscarEmLoteCom101IdsDistintosRetorna400() throws Exception {
+        String idsJson = LongStream.rangeClosed(1, 101).mapToObj(String::valueOf).collect(Collectors.joining(","));
+        executarPostBuscarLoteEsperando400("{\"ids\":[%s]}".formatted(idsJson));
+    }
+
+    @Test
+    @DisplayName("Deve retornar 400 ProblemDetail quando ids tiver 101 elementos com duplicatas (CLI-36 AC-5)")
+    void buscarEmLoteCom101IdsDuplicadosRetorna400() throws Exception {
+        String idsJson = LongStream.range(0, 101).map(i -> 1L).mapToObj(String::valueOf).collect(Collectors.joining(","));
+        executarPostBuscarLoteEsperando400("{\"ids\":[%s]}".formatted(idsJson));
+    }
+
+    @Test
+    @DisplayName("Deve retornar 400 ProblemDetail quando ids contiver elemento nulo (CLI-36 AC-6)")
+    void buscarEmLoteComElementoNuloRetorna400() throws Exception {
+        executarPostBuscarLoteEsperando400("{\"ids\":[1, null]}");
+    }
+
+    @Test
+    @DisplayName("Deve retornar 400 ProblemDetail quando ids contiver elemento zero (CLI-36 AC-6)")
+    void buscarEmLoteComElementoZeroRetorna400() throws Exception {
+        executarPostBuscarLoteEsperando400("{\"ids\":[1, 0]}");
+    }
+
+    @Test
+    @DisplayName("Deve retornar 400 ProblemDetail quando ids contiver elemento negativo (CLI-36 AC-6)")
+    void buscarEmLoteComElementoNegativoRetorna400() throws Exception {
+        executarPostBuscarLoteEsperando400("{\"ids\":[1, -5]}");
     }
 }
