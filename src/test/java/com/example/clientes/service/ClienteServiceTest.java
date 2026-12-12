@@ -1,6 +1,8 @@
 package com.example.clientes.service;
 
 import com.example.clientes.domain.Cliente;
+import com.example.clientes.dto.ClienteAnonimizacaoRequest;
+import com.example.clientes.dto.ClienteAnonimizacaoResponse;
 import com.example.clientes.dto.ClienteContagemResponse;
 import com.example.clientes.dto.ClienteEmailExisteResponse;
 import com.example.clientes.dto.ClienteEmailRequest;
@@ -8,6 +10,7 @@ import com.example.clientes.dto.ClienteInativacaoLoteRequest;
 import com.example.clientes.dto.ClienteInativacaoLoteResponse;
 import com.example.clientes.dto.ClienteRequest;
 import com.example.clientes.dto.ClienteResponse;
+import com.example.clientes.exception.ClienteJaAnonimizadoException;
 import com.example.clientes.exception.ClienteNaoEncontradoException;
 import com.example.clientes.exception.EmailJaCadastradoException;
 import com.example.clientes.repository.ClienteRepository;
@@ -658,6 +661,143 @@ class ClienteServiceTest {
         assertThat(resposta.idsInativados()).hasSize(100).containsExactlyElementsOf(ids);
         assertThat(clientes).allSatisfy(cliente -> assertThat(cliente.isAtivo()).isFalse());
         verify(repository).findAllById(ids);
+        verifyNoMoreInteractions(repository);
+    }
+
+    @Test
+    @DisplayName("Deve anonimizar cliente ativo com sucesso preservando id e criadoEm (AC-1)")
+    void deveAnonimizarClienteAtivoComSucesso() {
+        Cliente cliente = criarCliente(10L, "Maria Silva", "maria@empresa.com");
+        Instant criadoEmOriginal = cliente.getCriadoEm();
+        Instant antes = Instant.now();
+
+        when(repository.findByIdForUpdate(10L)).thenReturn(Optional.of(cliente));
+
+        ClienteAnonimizacaoResponse resposta = service.anonimizar(
+                10L, new ClienteAnonimizacaoRequest("Solicitação do titular"));
+
+        Instant depois = Instant.now();
+        assertThat(resposta.id()).isEqualTo(10L);
+        assertThat(resposta.nome()).isEqualTo("Cliente Anonimizado");
+        assertThat(resposta.email()).isEqualTo("anonimizado-10@anon.invalid");
+        assertThat(resposta.ativo()).isFalse();
+        assertThat(resposta.criadoEm()).isEqualTo(criadoEmOriginal);
+        assertThat(resposta.anonimizadoEm()).isNotNull().isBetween(antes, depois);
+        assertThat(cliente.getNome()).isEqualTo("Cliente Anonimizado");
+        assertThat(cliente.getEmail()).isEqualTo("anonimizado-10@anon.invalid");
+        assertThat(cliente.isAtivo()).isFalse();
+        assertThat(cliente.getCriadoEm()).isEqualTo(criadoEmOriginal);
+        verify(repository).findByIdForUpdate(10L);
+        verifyNoMoreInteractions(repository);
+    }
+
+    @Test
+    @DisplayName("Deve anonimizar cliente ativo sem corpo na requisição (AC-1)")
+    void deveAnonimizarClienteAtivoSemRequest() {
+        Cliente cliente = criarCliente(10L, "Maria Silva", "maria@empresa.com");
+        Instant criadoEmOriginal = cliente.getCriadoEm();
+
+        when(repository.findByIdForUpdate(10L)).thenReturn(Optional.of(cliente));
+
+        ClienteAnonimizacaoResponse resposta = service.anonimizar(10L, null);
+
+        assertThat(resposta.id()).isEqualTo(10L);
+        assertThat(resposta.nome()).isEqualTo("Cliente Anonimizado");
+        assertThat(resposta.email()).isEqualTo("anonimizado-10@anon.invalid");
+        assertThat(resposta.ativo()).isFalse();
+        assertThat(resposta.criadoEm()).isEqualTo(criadoEmOriginal);
+        assertThat(resposta.anonimizadoEm()).isNotNull();
+        verify(repository).findByIdForUpdate(10L);
+        verifyNoMoreInteractions(repository);
+    }
+
+    @Test
+    @DisplayName("Deve anonimizar cliente inativo ainda não anonimizado com sucesso (AC-2)")
+    void deveAnonimizarClienteInativoElegivelComSucesso() {
+        Cliente cliente = criarCliente(20L, "João Souza", "joao@empresa.com");
+        cliente.inativar();
+        Instant criadoEmOriginal = cliente.getCriadoEm();
+
+        when(repository.findByIdForUpdate(20L)).thenReturn(Optional.of(cliente));
+
+        ClienteAnonimizacaoResponse resposta = service.anonimizar(20L, null);
+
+        assertThat(resposta.id()).isEqualTo(20L);
+        assertThat(resposta.nome()).isEqualTo("Cliente Anonimizado");
+        assertThat(resposta.email()).isEqualTo("anonimizado-20@anon.invalid");
+        assertThat(resposta.ativo()).isFalse();
+        assertThat(resposta.criadoEm()).isEqualTo(criadoEmOriginal);
+        assertThat(resposta.anonimizadoEm()).isNotNull();
+        verify(repository).findByIdForUpdate(20L);
+        verifyNoMoreInteractions(repository);
+    }
+
+    @Test
+    @DisplayName("Deve lançar ClienteJaAnonimizadoException ao tentar anonimizar cliente já anonimizado (AC-3)")
+    void deveRejeitarAnonimizacaoDeClienteJaAnonimizado() {
+        Cliente cliente = criarCliente(10L, "Cliente Anonimizado", "ANONIMIZADO-10@ANON.INVALID");
+        cliente.inativar();
+
+        when(repository.findByIdForUpdate(10L)).thenReturn(Optional.of(cliente));
+
+        assertThatThrownBy(() -> service.anonimizar(10L, new ClienteAnonimizacaoRequest("Novo motivo")))
+                .isInstanceOf(ClienteJaAnonimizadoException.class)
+                .hasMessage("Cliente 10 já está anonimizado");
+
+        assertThat(cliente.getNome()).isEqualTo("Cliente Anonimizado");
+        assertThat(cliente.getEmail()).isEqualTo("ANONIMIZADO-10@ANON.INVALID");
+        assertThat(cliente.isAtivo()).isFalse();
+        verify(repository).findByIdForUpdate(10L);
+        verifyNoMoreInteractions(repository);
+    }
+
+    @Test
+    @DisplayName("Deve lançar ClienteNaoEncontradoException ao tentar anonimizar cliente inexistente (AC-5)")
+    void deveLancarExcecaoAoAnonimizarClienteInexistente() {
+        when(repository.findByIdForUpdate(99999L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.anonimizar(99999L, null))
+                .isInstanceOf(ClienteNaoEncontradoException.class)
+                .hasMessage("Cliente 99999 não encontrado");
+
+        verify(repository).findByIdForUpdate(99999L);
+        verifyNoMoreInteractions(repository);
+    }
+
+    @Test
+    @DisplayName("Deve bloquear atualização cadastral de cliente já anonimizado preservando dados (AC-4)")
+    void deveBloquearAtualizacaoDeClienteJaAnonimizado() {
+        Cliente cliente = criarCliente(10L, "Cliente Anonimizado", "anonimizado-10@anon.invalid");
+        cliente.inativar();
+
+        when(repository.findByIdForUpdate(10L)).thenReturn(Optional.of(cliente));
+
+        assertThatThrownBy(() -> service.atualizar(10L, new ClienteRequest("Maria Silva", "maria@empresa.com")))
+                .isInstanceOf(ClienteJaAnonimizadoException.class)
+                .hasMessage("Cliente 10 já está anonimizado");
+
+        assertThat(cliente.getNome()).isEqualTo("Cliente Anonimizado");
+        assertThat(cliente.getEmail()).isEqualTo("anonimizado-10@anon.invalid");
+        assertThat(cliente.isAtivo()).isFalse();
+        verify(repository).findByIdForUpdate(10L);
+        verify(repository, never()).existsByEmailIgnoreCase(any());
+        verifyNoMoreInteractions(repository);
+    }
+
+    @Test
+    @DisplayName("Deve atualizar cliente não anonimizado usando findByIdForUpdate")
+    void deveAtualizarClienteNaoAnonimizadoUsandoFindByIdForUpdate() {
+        Cliente cliente = criarCliente(10L, "Maria Silva", "maria@empresa.com");
+
+        when(repository.findByIdForUpdate(10L)).thenReturn(Optional.of(cliente));
+        when(repository.existsByEmailIgnoreCase("maria.nova@empresa.com")).thenReturn(false);
+
+        ClienteResponse resposta = service.atualizar(10L, new ClienteRequest("Maria Nova", "maria.nova@empresa.com"));
+
+        assertThat(resposta.nome()).isEqualTo("Maria Nova");
+        assertThat(resposta.email()).isEqualTo("maria.nova@empresa.com");
+        verify(repository).findByIdForUpdate(10L);
+        verify(repository).existsByEmailIgnoreCase("maria.nova@empresa.com");
         verifyNoMoreInteractions(repository);
     }
 

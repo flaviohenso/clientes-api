@@ -1,6 +1,8 @@
 package com.example.clientes.service;
 
 import com.example.clientes.domain.Cliente;
+import com.example.clientes.dto.ClienteAnonimizacaoRequest;
+import com.example.clientes.dto.ClienteAnonimizacaoResponse;
 import com.example.clientes.dto.ClienteContagemResponse;
 import com.example.clientes.dto.ClienteEmailExisteResponse;
 import com.example.clientes.dto.ClienteEmailRequest;
@@ -8,6 +10,7 @@ import com.example.clientes.dto.ClienteInativacaoLoteRequest;
 import com.example.clientes.dto.ClienteInativacaoLoteResponse;
 import com.example.clientes.dto.ClienteRequest;
 import com.example.clientes.dto.ClienteResponse;
+import com.example.clientes.exception.ClienteJaAnonimizadoException;
 import com.example.clientes.exception.ClienteNaoEncontradoException;
 import com.example.clientes.exception.EmailJaCadastradoException;
 import com.example.clientes.repository.ClienteRepository;
@@ -16,6 +19,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -23,6 +27,9 @@ import java.util.stream.Collectors;
 @Service
 @Transactional(readOnly = true)
 public class ClienteService {
+
+    private static final String NOME_ANONIMIZADO = "Cliente Anonimizado";
+    private static final String EMAIL_ANONIMIZADO_FORMATO = "anonimizado-%d@anon.invalid";
 
     private final ClienteRepository repository;
 
@@ -87,13 +94,27 @@ public class ClienteService {
 
     @Transactional
     public ClienteResponse atualizar(Long id, ClienteRequest request) {
-        Cliente cliente = obter(id);
+        Cliente cliente = obterParaAtualizacao(id);
+        if (isAnonimizado(cliente, id)) {
+            throw new ClienteJaAnonimizadoException(id);
+        }
         if (!cliente.getEmail().equalsIgnoreCase(request.email())
                 && repository.existsByEmailIgnoreCase(request.email())) {
             throw new EmailJaCadastradoException(request.email());
         }
         cliente.atualizar(request.nome(), request.email());
         return ClienteResponse.from(cliente);
+    }
+
+    @Transactional
+    public ClienteAnonimizacaoResponse anonimizar(Long id, ClienteAnonimizacaoRequest request) {
+        Cliente cliente = obterParaAtualizacao(id);
+        if (isAnonimizado(cliente, id)) {
+            throw new ClienteJaAnonimizadoException(id);
+        }
+        cliente.atualizar(NOME_ANONIMIZADO, emailAnonimizado(id));
+        cliente.inativar();
+        return ClienteAnonimizacaoResponse.from(cliente, Instant.now());
     }
 
     /**
@@ -151,5 +172,18 @@ public class ClienteService {
 
     private Cliente obter(Long id) {
         return repository.findById(id).orElseThrow(() -> new ClienteNaoEncontradoException(id));
+    }
+
+    private Cliente obterParaAtualizacao(Long id) {
+        return repository.findByIdForUpdate(id).orElseThrow(() -> new ClienteNaoEncontradoException(id));
+    }
+
+    private boolean isAnonimizado(Cliente cliente, Long id) {
+        Long clienteId = cliente.getId() != null ? cliente.getId() : id;
+        return !cliente.isAtivo() && emailAnonimizado(clienteId).equalsIgnoreCase(cliente.getEmail());
+    }
+
+    private String emailAnonimizado(Long id) {
+        return EMAIL_ANONIMIZADO_FORMATO.formatted(id);
     }
 }
