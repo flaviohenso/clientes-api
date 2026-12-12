@@ -31,6 +31,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
     }
 
+    @ExceptionHandler(ClienteJaAnonimizadoException.class)
+    ProblemDetail clienteJaAnonimizado(ClienteJaAnonimizadoException ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
     @ExceptionHandler(LimiteEnderecosExcedidoException.class)
     ProblemDetail limiteEnderecosExcedido(LimiteEnderecosExcedidoException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());

@@ -1,5 +1,7 @@
 package com.example.clientes.controller;
 
+import com.example.clientes.dto.ClienteAnonimizacaoRequest;
+import com.example.clientes.dto.ClienteAnonimizacaoResponse;
 import com.example.clientes.dto.ClienteContagemResponse;
 import com.example.clientes.dto.ClienteEmailExisteResponse;
 import com.example.clientes.dto.ClienteEmailRequest;
@@ -96,6 +98,16 @@ public class ClienteController {
     @PatchMapping("/{id}/reativar")
     public ClienteResponse reativar(@PathVariable Long id) {
         return service.reativar(id);
+    }
+
+    /**
+     * Anonimiza irreversivelmente os dados pessoais (PII) de um cliente existente.
+     */
+    @PostMapping("/{id}/anonimizar")
+    public ResponseEntity<ClienteAnonimizacaoResponse> anonimizar(
+            @PathVariable Long id,
+            @RequestBody(required = false) @Valid ClienteAnonimizacaoRequest request) {
+        return ResponseEntity.ok(service.anonimizar(id, request));
     }
 
     @DeleteMapping("/{id}")

@@ -1,10 +1,13 @@
 package com.example.clientes.controller;
 
+import com.example.clientes.dto.ClienteAnonimizacaoRequest;
+import com.example.clientes.dto.ClienteAnonimizacaoResponse;
 import com.example.clientes.dto.ClienteContagemResponse;
 import com.example.clientes.dto.ClienteEmailExisteResponse;
 import com.example.clientes.dto.ClienteEmailRequest;
 import com.example.clientes.dto.ClienteRequest;
 import com.example.clientes.dto.ClienteResponse;
+import com.example.clientes.exception.ClienteJaAnonimizadoException;
 import com.example.clientes.exception.ClienteNaoEncontradoException;
 import com.example.clientes.exception.EmailJaCadastradoException;
 import com.example.clientes.service.ClienteService;
@@ -29,9 +32,13 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -480,5 +487,149 @@ class ClienteControllerTest {
                 .andExpect(jsonPath("$.criadoEm").value("2026-01-10T10:00:00Z"));
 
         verify(service).atualizarEmail(eq(1L), eq(new ClienteEmailRequest(email160)));
+    }
+
+    @Test
+    @DisplayName("Deve anonimizar cliente sem corpo na requisição retornando 200 OK (CLI-35 AC-1)")
+    void anonimizarSemBodyRetorna200() throws Exception {
+        Instant criadoEm = Instant.parse("2025-01-10T12:00:00Z");
+        Instant anonimizadoEm = Instant.parse("2026-12-12T18:48:48Z");
+        ClienteAnonimizacaoResponse response = new ClienteAnonimizacaoResponse(
+                10L, "Cliente Anonimizado", "anonimizado-10@anon.invalid", false, criadoEm, anonimizadoEm);
+        when(service.anonimizar(eq(10L), isNull())).thenReturn(response);
+
+        mvc.perform(post("/api/v1/clientes/10/anonimizar"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(10))
+                .andExpect(jsonPath("$.nome").value("Cliente Anonimizado"))
+                .andExpect(jsonPath("$.email").value("anonimizado-10@anon.invalid"))
+                .andExpect(jsonPath("$.ativo").value(false))
+                .andExpect(jsonPath("$.criadoEm").value("2025-01-10T12:00:00Z"))
+                .andExpect(jsonPath("$.anonimizadoEm").value("2026-12-12T18:48:48Z"));
+
+        verify(service).anonimizar(10L, null);
+    }
+
+    @Test
+    @DisplayName("Deve anonimizar cliente com corpo JSON vazio {} retornando 200 OK (CLI-35 AC-1)")
+    void anonimizarComBodyVazioRetorna200() throws Exception {
+        Instant criadoEm = Instant.parse("2025-01-10T12:00:00Z");
+        Instant anonimizadoEm = Instant.parse("2026-12-12T18:48:48Z");
+        ClienteAnonimizacaoResponse response = new ClienteAnonimizacaoResponse(
+                10L, "Cliente Anonimizado", "anonimizado-10@anon.invalid", false, criadoEm, anonimizadoEm);
+        when(service.anonimizar(eq(10L), any(ClienteAnonimizacaoRequest.class))).thenReturn(response);
+
+        mvc.perform(post("/api/v1/clientes/10/anonimizar")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(10));
+
+        verify(service).anonimizar(10L, new ClienteAnonimizacaoRequest(null));
+    }
+
+    @Test
+    @DisplayName("Deve anonimizar cliente com motivo null retornando 200 OK (CLI-35 AC-1)")
+    void anonimizarComMotivoNullRetorna200() throws Exception {
+        Instant criadoEm = Instant.parse("2025-01-10T12:00:00Z");
+        Instant anonimizadoEm = Instant.parse("2026-12-12T18:48:48Z");
+        ClienteAnonimizacaoResponse response = new ClienteAnonimizacaoResponse(
+                10L, "Cliente Anonimizado", "anonimizado-10@anon.invalid", false, criadoEm, anonimizadoEm);
+        when(service.anonimizar(eq(10L), any(ClienteAnonimizacaoRequest.class))).thenReturn(response);
+
+        mvc.perform(post("/api/v1/clientes/10/anonimizar")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"motivo\":null}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(10));
+
+        verify(service).anonimizar(10L, new ClienteAnonimizacaoRequest(null));
+    }
+
+    @Test
+    @DisplayName("Deve anonimizar cliente com motivo vazio retornando 200 OK (CLI-35 AC-1)")
+    void anonimizarComMotivoVazioRetorna200() throws Exception {
+        Instant criadoEm = Instant.parse("2025-01-10T12:00:00Z");
+        Instant anonimizadoEm = Instant.parse("2026-12-12T18:48:48Z");
+        ClienteAnonimizacaoResponse response = new ClienteAnonimizacaoResponse(
+                10L, "Cliente Anonimizado", "anonimizado-10@anon.invalid", false, criadoEm, anonimizadoEm);
+        when(service.anonimizar(eq(10L), any(ClienteAnonimizacaoRequest.class))).thenReturn(response);
+
+        mvc.perform(post("/api/v1/clientes/10/anonimizar")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"motivo\":\"\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(10));
+
+        verify(service).anonimizar(10L, new ClienteAnonimizacaoRequest(""));
+    }
+
+    @Test
+    @DisplayName("Deve anonimizar cliente com motivo válido retornando 200 OK (CLI-35 AC-1)")
+    void anonimizarComMotivoValidoRetorna200() throws Exception {
+        Instant criadoEm = Instant.parse("2025-01-10T12:00:00Z");
+        Instant anonimizadoEm = Instant.parse("2026-12-12T18:48:48Z");
+        ClienteAnonimizacaoResponse response = new ClienteAnonimizacaoResponse(
+                10L, "Cliente Anonimizado", "anonimizado-10@anon.invalid", false, criadoEm, anonimizadoEm);
+        when(service.anonimizar(eq(10L), any(ClienteAnonimizacaoRequest.class))).thenReturn(response);
+
+        mvc.perform(post("/api/v1/clientes/10/anonimizar")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"motivo\":\"Solicitação do titular\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(10))
+                .andExpect(jsonPath("$.ativo").value(false));
+
+        verify(service).anonimizar(10L, new ClienteAnonimizacaoRequest("Solicitação do titular"));
+    }
+
+    @Test
+    @DisplayName("Deve retornar 400 ProblemDetail para motivo com 201 caracteres sem vazar conteúdo (CLI-35 AC-6)")
+    void anonimizarComMotivo201CaracteresRetorna400SemVazarMotivo() throws Exception {
+        String motivoSensivel = "SEGREDO-PII-" + "x".repeat(189);
+
+        mvc.perform(post("/api/v1/clientes/10/anonimizar")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"motivo\":\"%s\"}".formatted(motivoSensivel)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(content().string(not(containsString("SEGREDO-PII-"))));
+
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    @DisplayName("Deve retornar 404 ProblemDetail ao anonimizar cliente inexistente (CLI-35 AC-5)")
+    void anonimizarClienteInexistenteRetorna404ProblemDetail() throws Exception {
+        when(service.anonimizar(eq(99999L), isNull())).thenThrow(new ClienteNaoEncontradoException(99999L));
+
+        mvc.perform(post("/api/v1/clientes/99999/anonimizar"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.detail").value("Cliente 99999 não encontrado"));
+    }
+
+    @Test
+    @DisplayName("Deve retornar 409 ProblemDetail ao re-anonimizar cliente já anonimizado (CLI-35 AC-3)")
+    void anonimizarClienteJaAnonimizadoRetorna409ProblemDetail() throws Exception {
+        when(service.anonimizar(eq(10L), isNull())).thenThrow(ClienteJaAnonimizadoException.class);
+
+        mvc.perform(post("/api/v1/clientes/10/anonimizar"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.title").isNotEmpty());
+    }
+
+    @Test
+    @DisplayName("Deve retornar 409 ProblemDetail ao atualizar via PUT cliente já anonimizado (CLI-35 AC-4)")
+    void atualizarClienteJaAnonimizadoRetorna409ProblemDetail() throws Exception {
+        when(service.atualizar(eq(10L), any(ClienteRequest.class))).thenThrow(ClienteJaAnonimizadoException.class);
+
+        mvc.perform(put("/api/v1/clientes/10")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nome\":\"Novo Nome\",\"email\":\"novo@exemplo.com\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.title").isNotEmpty());
     }
 }
