@@ -3,6 +3,8 @@ package com.example.clientes.service;
 import com.example.clientes.domain.Cliente;
 import com.example.clientes.dto.ClienteAnonimizacaoRequest;
 import com.example.clientes.dto.ClienteAnonimizacaoResponse;
+import com.example.clientes.dto.ClienteBuscaLoteRequest;
+import com.example.clientes.dto.ClienteBuscaLoteResponse;
 import com.example.clientes.dto.ClienteContagemResponse;
 import com.example.clientes.dto.ClienteEmailExisteResponse;
 import com.example.clientes.dto.ClienteEmailRequest;
@@ -20,8 +22,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
@@ -82,6 +88,35 @@ public class ClienteService {
 
     public ClienteResponse buscar(Long id) {
         return ClienteResponse.from(obter(id));
+    }
+
+    /**
+     * Consulta clientes em lote por lista de IDs em uma única ida ao repositório,
+     * deduplicando os identificadores na ordem da primeira ocorrência e preservando
+     * a ordenação tanto em encontrados quanto em naoEncontrados.
+     */
+    @Transactional(readOnly = true)
+    public ClienteBuscaLoteResponse buscarEmLote(ClienteBuscaLoteRequest request) {
+        Set<Long> idsUnicos = new LinkedHashSet<>(request.ids());
+        List<Cliente> clientes = Boolean.TRUE.equals(request.apenasAtivos())
+                ? repository.findByIdInAndAtivoTrue(idsUnicos)
+                : repository.findAllById(idsUnicos);
+
+        Map<Long, Cliente> clientesPorId = clientes.stream()
+                .collect(Collectors.toMap(Cliente::getId, Function.identity()));
+
+        List<ClienteResponse> encontrados = new ArrayList<>(clientes.size());
+        List<Long> naoEncontrados = new ArrayList<>();
+        for (Long id : idsUnicos) {
+            Cliente cliente = clientesPorId.get(id);
+            if (cliente != null) {
+                encontrados.add(ClienteResponse.from(cliente));
+            } else {
+                naoEncontrados.add(id);
+            }
+        }
+
+        return new ClienteBuscaLoteResponse(encontrados, naoEncontrados, idsUnicos.size(), encontrados.size());
     }
 
     @Transactional
