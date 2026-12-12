@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -694,5 +695,131 @@ class ClienteIntegrationTest {
             assertFalse(repository.findById(cliente.getId()).orElseThrow().isAtivo());
         }
         assertTrue(repository.findById(naoAfetado.getId()).orElseThrow().isAtivo());
+    }
+
+    private ResultActions executarPostBuscarLote(String payloadJson) throws Exception {
+        return mvc.perform(post("/api/v1/clientes/buscar-lote")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(payloadJson));
+    }
+
+    @Test
+    @DisplayName("Deve consultar lote preservando ordem da primeira ocorrência e deduplicando IDs (CLI-36 AC-1)")
+    void deveBuscarLotePreservandoOrdemComDuplicatasESemFiltroAtivos() throws Exception {
+        Cliente ativo = salvarERecarregar("Cliente Ativo", "busca.ativo@exemplo.com");
+        Cliente inativo = salvarERecarregar("Cliente Inativo", "busca.inativo@exemplo.com");
+        service.inativar(inativo.getId());
+        long idInexistente = Math.max(99L, inativo.getId() + 100L);
+
+        String payload = payloadInativarLote(List.of(inativo.getId(), idInexistente, ativo.getId(), inativo.getId()));
+
+        executarPostBuscarLote(payload)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.encontrados", hasSize(2)))
+                .andExpect(jsonPath("$.encontrados[0].id").value(inativo.getId()))
+                .andExpect(jsonPath("$.encontrados[0].ativo").value(false))
+                .andExpect(jsonPath("$.encontrados[1].id").value(ativo.getId()))
+                .andExpect(jsonPath("$.encontrados[1].ativo").value(true))
+                .andExpect(jsonPath("$.naoEncontrados", hasSize(1)))
+                .andExpect(jsonPath("$.naoEncontrados[0]").value(idInexistente))
+                .andExpect(jsonPath("$.totalSolicitados").value(3))
+                .andExpect(jsonPath("$.totalEncontrados").value(2));
+    }
+
+    @Test
+    @DisplayName("Deve filtrar apenas clientes ativos quando apenasAtivos=true, excluindo inativos e anonimizados (CLI-36 AC-2)")
+    void deveBuscarLoteComApenasAtivosTrueExcluindoInativosEAnonimizados() throws Exception {
+        Cliente ativo = salvarERecarregar("Cliente Ativo", "filtro.ativo@exemplo.com");
+        Cliente inativo = salvarERecarregar("Cliente Inativo", "filtro.inativo@exemplo.com");
+        service.inativar(inativo.getId());
+        Cliente anonimizado = salvarERecarregar("Cliente Anonimizado", "filtro.anon@exemplo.com");
+        service.anonimizar(anonimizado.getId(), null);
+
+        String payload = "{\"ids\":[%d, %d, %d], \"apenasAtivos\": true}"
+                .formatted(ativo.getId(), inativo.getId(), anonimizado.getId());
+
+        executarPostBuscarLote(payload)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.encontrados", hasSize(1)))
+                .andExpect(jsonPath("$.encontrados[0].id").value(ativo.getId()))
+                .andExpect(jsonPath("$.naoEncontrados", hasSize(2)))
+                .andExpect(jsonPath("$.naoEncontrados[0]").value(inativo.getId()))
+                .andExpect(jsonPath("$.naoEncontrados[1]").value(anonimizado.getId()))
+                .andExpect(jsonPath("$.totalSolicitados").value(3))
+                .andExpect(jsonPath("$.totalEncontrados").value(1));
+    }
+
+    @Test
+    @DisplayName("Deve retornar ativos, inativos e anonimizados quando apenasAtivos=false (CLI-36 AC-1/AC-2)")
+    void deveBuscarLoteComApenasAtivosFalseIncluindoInativosEAnonimizados() throws Exception {
+        Cliente ativo = salvarERecarregar("Cliente Ativo", "false.ativo@exemplo.com");
+        Cliente inativo = salvarERecarregar("Cliente Inativo", "false.inativo@exemplo.com");
+        service.inativar(inativo.getId());
+        Cliente anonimizado = salvarERecarregar("Cliente Anonimizado", "false.anon@exemplo.com");
+        service.anonimizar(anonimizado.getId(), null);
+
+        String payload = "{\"ids\":[%d, %d, %d], \"apenasAtivos\": false}"
+                .formatted(anonimizado.getId(), inativo.getId(), ativo.getId());
+
+        executarPostBuscarLote(payload)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.encontrados", hasSize(3)))
+                .andExpect(jsonPath("$.encontrados[0].id").value(anonimizado.getId()))
+                .andExpect(jsonPath("$.encontrados[1].id").value(inativo.getId()))
+                .andExpect(jsonPath("$.encontrados[2].id").value(ativo.getId()))
+                .andExpect(jsonPath("$.naoEncontrados", hasSize(0)))
+                .andExpect(jsonPath("$.totalSolicitados").value(3))
+                .andExpect(jsonPath("$.totalEncontrados").value(3));
+    }
+
+    @Test
+    @DisplayName("Deve retornar 200 OK com encontrados vazio quando nenhum ID existir (CLI-36 AC-3)")
+    void deveBuscarLoteComTodosIdsAusentesRetornando200() throws Exception {
+        executarPostBuscarLote("{\"ids\":[500001, 500002]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.encontrados", hasSize(0)))
+                .andExpect(jsonPath("$.naoEncontrados", hasSize(2)))
+                .andExpect(jsonPath("$.naoEncontrados[0]").value(500001))
+                .andExpect(jsonPath("$.naoEncontrados[1]").value(500002))
+                .andExpect(jsonPath("$.totalSolicitados").value(2))
+                .andExpect(jsonPath("$.totalEncontrados").value(0));
+    }
+
+    @Test
+    @DisplayName("Deve retornar 400 ProblemDetail para payloads inválidos no buscar-lote (CLI-36 AC-4/AC-5/AC-6)")
+    void deveRetornar400ProblemDetailParaPayloadsInvalidosNoBuscarLote() throws Exception {
+        executarPostBuscarLote("{}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+        executarPostBuscarLote("{\"ids\":[]}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+        executarPostBuscarLote("{\"ids\":[1, 0]}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+        executarPostBuscarLote("{\"ids\":[1, -5]}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+        executarPostBuscarLote("{\"ids\":[1, null]}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    @DisplayName("Deve consultar com sucesso exatamente 100 clientes distintos preservando a ordem (CLI-36 AC-7)")
+    void deveBuscarLoteComExatamente100ClientesValidos() throws Exception {
+        List<Cliente> clientes = salvarClientesAtivosEmLote(100);
+        List<Long> ids = clientes.stream().map(Cliente::getId).toList();
+
+        ResultActions resultado = executarPostBuscarLote(payloadInativarLote(ids))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.encontrados", hasSize(100)))
+                .andExpect(jsonPath("$.naoEncontrados", hasSize(0)))
+                .andExpect(jsonPath("$.totalSolicitados").value(100))
+                .andExpect(jsonPath("$.totalEncontrados").value(100));
+
+        for (int i = 0; i < ids.size(); i++) {
+            resultado.andExpect(jsonPath("$.encontrados[" + i + "].id").value(ids.get(i)));
+        }
     }
 }
