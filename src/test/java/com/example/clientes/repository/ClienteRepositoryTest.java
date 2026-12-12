@@ -9,6 +9,8 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 @DataJpaTest
@@ -207,5 +209,38 @@ class ClienteRepositoryTest {
                 .extracting(Cliente::getEmail)
                 .isEqualTo("cliente@exemplo.com");
         assertThat(repository.findByIdForUpdate(999999L)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Deve retornar apenas clientes ativos na consulta em lote findByIdInAndAtivoTrue (CLI-36 AC-2)")
+    void deveRetornarApenasClientesAtivosEmFindByIdInAndAtivoTrue() {
+        Cliente ativo = repository.findAll().getFirst();
+        Cliente inativo = new Cliente("Cliente Inativo", "inativo.lote@exemplo.com");
+        inativo.inativar();
+        Cliente inativoSalvo = repository.save(inativo);
+
+        Cliente anonimizado = new Cliente("Cliente Anonimizado", "anonimizado-99@anon.invalid");
+        anonimizado.inativar();
+        Cliente anonimizadoSalvo = repository.save(anonimizado);
+
+        List<Cliente> resultado = repository.findByIdInAndAtivoTrue(
+                List.of(ativo.getId(), inativoSalvo.getId(), anonimizadoSalvo.getId(), 999999L));
+
+        assertThat(resultado)
+                .hasSize(1)
+                .extracting(Cliente::getId)
+                .containsExactly(ativo.getId());
+    }
+
+    @Test
+    @DisplayName("Deve retornar lista vazia em findByIdInAndAtivoTrue quando nenhum ID corresponder a cliente ativo (CLI-36 AC-3)")
+    void deveRetornarListaVaziaEmFindByIdInAndAtivoTrueQuandoNaoHouverAtivos() {
+        Cliente inativo = new Cliente("Cliente Inativo", "inativo.lote2@exemplo.com");
+        inativo.inativar();
+        Cliente inativoSalvo = repository.save(inativo);
+
+        List<Cliente> resultado = repository.findByIdInAndAtivoTrue(List.of(inativoSalvo.getId(), 888888L));
+
+        assertThat(resultado).isEmpty();
     }
 }

@@ -3,6 +3,8 @@ package com.example.clientes.service;
 import com.example.clientes.domain.Cliente;
 import com.example.clientes.dto.ClienteAnonimizacaoRequest;
 import com.example.clientes.dto.ClienteAnonimizacaoResponse;
+import com.example.clientes.dto.ClienteBuscaLoteRequest;
+import com.example.clientes.dto.ClienteBuscaLoteResponse;
 import com.example.clientes.dto.ClienteContagemResponse;
 import com.example.clientes.dto.ClienteEmailExisteResponse;
 import com.example.clientes.dto.ClienteEmailRequest;
@@ -27,8 +29,10 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Instant;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.LongStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -798,6 +802,89 @@ class ClienteServiceTest {
         assertThat(resposta.email()).isEqualTo("maria.nova@empresa.com");
         verify(repository).findByIdForUpdate(10L);
         verify(repository).existsByEmailIgnoreCase("maria.nova@empresa.com");
+        verifyNoMoreInteractions(repository);
+    }
+
+    @Test
+    @DisplayName("Deve buscar clientes em lote deduplicando IDs e preservando a ordem da primeira ocorrência (AC-1)")
+    void deveBuscarEmLoteDeduplicandoEPreservandoOrdemSemFiltroAtivos() {
+        Cliente clienteAtivo = criarCliente(1L, "Ana", "ana@x.com");
+        Cliente clienteInativo = criarCliente(2L, "Bruno", "bruno@x.com");
+        clienteInativo.inativar();
+
+        Set<Long> idsEsperados = new LinkedHashSet<>(List.of(2L, 99L, 1L));
+        when(repository.findAllById(idsEsperados)).thenReturn(List.of(clienteAtivo, clienteInativo));
+
+        ClienteBuscaLoteResponse resposta = service.buscarEmLote(
+                new ClienteBuscaLoteRequest(List.of(2L, 99L, 1L, 2L), null));
+
+        assertThat(resposta.encontrados())
+                .extracting(ClienteResponse::id)
+                .containsExactly(2L, 1L);
+        assertThat(resposta.naoEncontrados()).containsExactly(99L);
+        assertThat(resposta.totalSolicitados()).isEqualTo(3);
+        assertThat(resposta.totalEncontrados()).isEqualTo(2);
+        verify(repository, times(1)).findAllById(idsEsperados);
+        verifyNoMoreInteractions(repository);
+    }
+
+    @Test
+    @DisplayName("Deve buscar clientes em lote filtrando apenas ativos e excluindo inativos e anonimizados (AC-2)")
+    void deveBuscarEmLoteFiltrandoApenasAtivos() {
+        Cliente clienteAtivo = criarCliente(1L, "Ana", "ana@x.com");
+
+        Set<Long> idsEsperados = new LinkedHashSet<>(List.of(1L, 2L, 3L));
+        when(repository.findByIdInAndAtivoTrue(idsEsperados)).thenReturn(List.of(clienteAtivo));
+
+        ClienteBuscaLoteResponse resposta = service.buscarEmLote(
+                new ClienteBuscaLoteRequest(List.of(1L, 2L, 3L, 2L), true));
+
+        assertThat(resposta.encontrados())
+                .extracting(ClienteResponse::id)
+                .containsExactly(1L);
+        assertThat(resposta.naoEncontrados()).containsExactly(2L, 3L);
+        assertThat(resposta.totalSolicitados()).isEqualTo(3);
+        assertThat(resposta.totalEncontrados()).isEqualTo(1);
+        verify(repository, times(1)).findByIdInAndAtivoTrue(idsEsperados);
+        verifyNoMoreInteractions(repository);
+    }
+
+    @Test
+    @DisplayName("Deve retornar lista de encontrados vazia quando nenhum ID existir na busca em lote (AC-3)")
+    void deveRetornarVazioQuandoNenhumClienteForEncontradoEmLote() {
+        Set<Long> idsEsperados = new LinkedHashSet<>(List.of(500L, 501L));
+        when(repository.findAllById(idsEsperados)).thenReturn(List.of());
+
+        ClienteBuscaLoteResponse resposta = service.buscarEmLote(
+                new ClienteBuscaLoteRequest(List.of(500L, 501L), false));
+
+        assertThat(resposta.encontrados()).isEmpty();
+        assertThat(resposta.naoEncontrados()).containsExactly(500L, 501L);
+        assertThat(resposta.totalSolicitados()).isEqualTo(2);
+        assertThat(resposta.totalEncontrados()).isZero();
+        verify(repository, times(1)).findAllById(idsEsperados);
+        verifyNoMoreInteractions(repository);
+    }
+
+    @Test
+    @DisplayName("Deve processar busca em lote com exatamente 100 IDs válidos em chamada única ao repositório (AC-7)")
+    void deveBuscarEmLoteCom100IdsValidosEmChamadaUnica() {
+        List<Long> ids = LongStream.rangeClosed(1L, 100L).boxed().toList();
+        Set<Long> idsEsperados = new LinkedHashSet<>(ids);
+        List<Cliente> clientes = ids.stream()
+                .map(id -> criarCliente(id, "Cliente " + id, "cliente" + id + "@exemplo.com"))
+                .toList();
+
+        when(repository.findAllById(idsEsperados)).thenReturn(clientes);
+
+        ClienteBuscaLoteResponse resposta = service.buscarEmLote(new ClienteBuscaLoteRequest(ids, null));
+
+        assertThat(resposta.encontrados()).hasSize(100);
+        assertThat(resposta.encontrados()).extracting(ClienteResponse::id).containsExactlyElementsOf(ids);
+        assertThat(resposta.naoEncontrados()).isEmpty();
+        assertThat(resposta.totalSolicitados()).isEqualTo(100);
+        assertThat(resposta.totalEncontrados()).isEqualTo(100);
+        verify(repository, times(1)).findAllById(idsEsperados);
         verifyNoMoreInteractions(repository);
     }
 
